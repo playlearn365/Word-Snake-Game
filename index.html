@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>幼兒生字尋寶遊戲</title>
+    <!-- 載入 Tailwind CSS --><script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Tone.js 聲音庫 --><script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* 使用 Inter 字體並確保中文字體清晰 */
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f0f4f8; /* 柔和背景色 */
+        }
+        /* 網格容器 */
+        #game-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr); /* 5x5 網格 */
+            grid-template-rows: repeat(5, 1fr);
+            gap: 4px; /* 網格間距 */
+            border: 8px solid #3b82f6; /* 藍色邊框 */
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            max-width: 400px; 
+            width: 100%;
+            aspect-ratio: 1 / 1; /* 保持正方形 */
+        }
+        /* 單一網格單元 */
+        .grid-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #e5e7eb; /* 淺灰色預設背景 */
+            border-radius: 8px; /* 圓角 */
+            font-size: 1.5rem;
+            transition: all 0.2s ease;
+            position: relative;
+            cursor: pointer;
+        }
+        /* 小鹿頭樣式 */
+        .snake-head {
+            background-color: #10b981 !important; /* 綠色小鹿 */
+            transform: scale(1.05);
+            animation: pulse 1s infinite alternate;
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.8);
+            z-index: 10;
+        }
+        /* 終點樣式 (寶藏) */
+        .treasure-point {
+            background-color: #f59e0b; /* 寶藏黃色 */
+            color: white;
+            font-weight: bold;
+        }
+        /* 金幣/草莓樣式 */
+        .coin-cell {
+            background-color: #fee2e2; /* 草莓淺紅背景 */
+            font-size: 1.5rem; /* 調整為較小的草莓尺寸 */
+        }
+        .coin-svg {
+            width: 80%;
+            height: 80%;
+        }
+
+        /* 閃爍動畫 */
+        @keyframes pulse {
+            from { box-shadow: 0 0 5px rgba(16, 185, 129, 0.8); }
+            to { box-shadow: 0 0 15px rgba(16, 185, 129, 1); }
+        }
+        /* 專注於移動控制按鈕 (針對移動設備) */
+        .control-button {
+            width: 70px; /* 略微加大按鈕尺寸，方便觸控 */
+            height: 70px;
+            font-size: 1.8rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: transform 0.1s;
+        }
+        .control-button:active {
+            transform: scale(0.95);
+        }
+        
+        /* 修正 #word-choices: 讓卡片並排居中顯示 (響應式設計) */
+        #word-choices {
+            display: flex;
+            flex-direction: row; 
+            flex-wrap: wrap; 
+            justify-content: center; 
+            gap: 20px; 
+            align-items: center;
+        }
+        /* 修正 .word-choice-button: 固定卡片尺寸 */
+        .word-choice-button {
+            width: 140px; 
+            height: 140px; 
+            padding: 4px; 
+            box-sizing: border-box; 
+            flex-shrink: 0; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 12px;
+            border-radius: 16px;
+            transition: all 0.1s;
+            background-color: transparent !important; 
+        }
+
+        /* 確保圖片縮小並完全 fit 到按鈕容器內 */
+        .word-choice-button img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain; 
+            width: auto;
+            height: auto;
+        }
+
+        .card-entry {
+            border: 2px solid #ddd;
+            padding: 16px;
+            border-radius: 12px;
+        }
+
+        /* 小鹿的尺寸變化 CSS 類別 */
+        .snake-size-0 { font-size: 1.5rem; }
+        .snake-size-1 { font-size: 1.7rem; }
+        .snake-size-2 { font-size: 1.9rem; }
+        .snake-size-3 { font-size: 2.1rem; }
+        .snake-size-4 { font-size: 2.3rem; }
+        .snake-size-5 { font-size: 2.5rem; } /* 最大尺寸：大鹿 */
+        
+        /* 草莓追蹤器樣式 */
+        .tracker-cell {
+            width: 40px;
+            height: 40px;
+            border: 2px solid #f97316; /* 橘色邊框 */
+            background-color: #fff7ed; /* 淺白背景 */
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            transition: background-color 0.3s;
+        }
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center justify-center min-h-screen">
+
+    <h1 class="text-3xl font-bold text-gray-800 mb-6">幼兒生字尋寶大挑戰 🦌</h1>
+    
+    <!-- 草莓收集追蹤器 -->
+    <div id="coin-counter" class="text-2xl font-bold text-yellow-600 mb-4 p-2 bg-yellow-100 rounded-lg shadow">
+        草莓收集：
+        <div id="strawberry-tracker" class="inline-flex space-x-2 ml-2">
+            <!-- JS 會在這裡創建 5 個格子 -->
+        </div>
+    </div>
+    
+    <p id="status-message" class="text-xl text-blue-600 mb-4 font-medium">正在載入資料中...</p>
+
+    <!-- 遊戲主體：網格和控制按鈕並排 -->
+    <div class="flex flex-row space-x-8 items-center justify-center">
+        <!-- 遊戲網格 -->
+        <div id="game-grid" class="rounded-xl">
+            <!-- 網格將由 JavaScript 動態生成 -->
+        </div>
+
+        <!-- 遊戲控制按鈕 (放在右側) -->
+        <div id="controls" class="w-48 flex flex-col items-center hidden">
+            <button id="up" class="control-button bg-yellow-400 hover:bg-yellow-500 rounded-full mb-2">⬆️</button>
+            <div class="flex justify-between w-full">
+                <button id="left" class="control-button bg-yellow-400 hover:bg-yellow-500 rounded-full">⬅️</button>
+                <button id="right" class="control-button bg-yellow-400 hover:bg-yellow-500 rounded-full">➡️</button>
+            </div>
+            <button id="down" class="control-button bg-yellow-400 hover:bg-yellow-500 rounded-full mt-2">⬇️</button>
+        </div>
+    </div>
+
+    <!-- 啟動/重啟按鈕 -->
+    <button id="start-button" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-8 rounded-full text-xl shadow-lg transition duration-150 mt-6" disabled>
+        開始遊戲
+    </button>
+
+    <!-- 字卡選擇彈出視窗 (Modal) -->
+    <div id="word-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-20 hidden">
+        <div class="bg-white p-6 md:p-10 rounded-3xl shadow-2xl w-full max-w-lg transform transition-all">
+            <h2 id="modal-title" class="text-3xl md:text-4xl font-extrabold text-pink-600 mb-6 text-center">請問哪一張是<strong>正確字卡</strong>？</h2>
+            <div id="word-choices" class="flex flex-col md:flex-row md:flex-wrap justify-center items-center">
+                <!-- 按鈕將由 JavaScript 動態生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲結束/提示 Modal -->
+    <div id="end-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-30 hidden">
+        <div class="bg-white p-6 md:p-10 rounded-3xl shadow-2xl w-full max-w-lg text-center">
+            <h2 id="end-title" class="text-4xl font-extrabold text-green-600 mb-4">🏆 尋寶成功！太棒了！</h2>
+            <p id="end-message" class="text-xl text-gray-700 mb-6">您成功收集了所有 5 個草莓，並找到了寶藏！</p>
+            <button onclick="startGame()" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-8 rounded-full text-xl shadow-lg">
+                再玩一次
+            </button>
+        </div>
+    </div>
+
+    <!-- 老師專屬：生字卡管理面板 (Data Editor) -->
+    <div id="teacher-panel" class="mt-8 p-6 bg-white rounded-xl shadow-2xl w-full max-w-3xl">
+        
+        <!-- 展開/收合按鈕 -->
+        <button onclick="toggleTeacherPanel()" class="w-full mb-3 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 rounded-lg transition duration-150 text-center text-lg">
+            管理面板 <span id="panel-toggle-icon">▲</span>
+        </button>
+
+        <div id="panel-content">
+            <h2 class="text-2xl font-bold text-gray-800 mb-2">生字卡管理面板 (老師專用)</h2>
+            <p id="user-id-display" class="text-sm text-indigo-600 mb-4 font-mono break-all">正在驗證身份...</p>
+            
+            <!-- 視覺化卡片管理區 (1. 編輯區) -->
+            <div class="mb-6 p-4 border border-blue-200 bg-blue-50 rounded-lg">
+                <h3 class="text-xl font-semibold text-blue-800 mb-3">🎨 生字卡視覺編輯與圖片上傳 (最多 5 組)</h3>
+                <p class="text-sm text-gray-700 mb-4">請直接選擇您的手寫照片。圖片會自動轉換並儲存到下方的清單中。</p>
+                <div id="card-management-ui" class="space-y-6">
+                    <!-- JS 會在這裡動態生成卡片編輯器 -->
+                </div>
+                <button onclick="addCardEntry()" class="w-full mt-4 bg-yellow-400 hover:bg-yellow-500 text-gray-800 font-bold py-2 rounded-lg transition duration-150 disabled:opacity-50" id="add-card-button">
+                    + 新增生字卡 (目前 <span id="card-count">0</span> / 5)
+                </button>
+            </div>
+            
+            <!-- 備份清單 (隱藏，用來當作資料暫存) -->
+            <p class="text-sm text-gray-600 mb-3 hidden">**備份清單：** 這是您所有生字卡的 JSON 格式清單（自動更新）。</p>
+            <textarea id="data-editor" rows="8" class="w-full p-3 border-2 border-gray-300 rounded-lg font-mono text-sm focus:border-indigo-500 focus:ring-indigo-500 hidden" disabled></textarea>
+
+            <!-- 儲存按鈕 (2. 儲存區) -->
+            <button onclick="saveGameData()" class="w-full mt-4 mb-6 bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded-full text-xl shadow-lg transition duration-150">
+                💾 儲存生字卡資料到雲端
+            </button>
+
+            <!-- 教材分享與匯入區塊 (3. 分享區) -->
+            <div class="p-4 border border-purple-200 bg-purple-50 rounded-lg">
+                <h3 class="text-xl font-semibold text-purple-800 mb-3">🔗 教材分享與匯入</h3>
+                
+                <!-- 分享區 -->
+                <div class="mb-4">
+                    <button onclick="shareGameData()" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 rounded-lg transition duration-150 disabled:opacity-50" id="share-button">
+                        📤 將我的生字卡分享給同事 (固定代碼：TUTOR6)
+                    </button>
+                    <div id="share-output" class="mt-2 p-2 bg-purple-100 border border-purple-300 rounded-md text-sm text-purple-800 font-mono hidden">
+                        分享代碼：<span id="share-code" class="font-extrabold text-xl cursor-pointer" onclick="copyShareCode()">TUTOR6</span> (點擊複製)
+                    </div>
+                </div>
+
+                <hr class="border-purple-300 my-4">
+
+                <!-- 匯入區 -->
+                <div>
+                    <span class="text-gray-700 font-medium mb-1 block">輸入同事的分享代碼以匯入教材：</span>
+                    <div class="flex space-space-x-2">
+                        <input type="text" id="import-code-input" maxlength="6" class="flex-1 rounded-md border-gray-300 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 p-2 text-lg font-mono text-center uppercase" placeholder="輸入 TUTOR6">
+                        <button onclick="importGameData()" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150" id="import-button">
+                            ⬇️ 匯入
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 設定 Firestore 偵錯等級 
+        setLogLevel('debug');
+
+        // 使用您硬編碼的 Firebase 專案設定
+        const appId = 'word-treasure-2025';
+        const firebaseConfig = {
+            apiKey: "AIzaSyDo35gOReHjb3783HTzYp89nOyGWQ-r3CE",
+            authDomain: "word-treasure-2025.firebaseapp.com",
+            projectId: "word-treasure-2025",
+            storageBucket: "word-treasure-2025.firebasestorage.app",
+            messagingSenderId: "462677149414",
+            appId: "1:462677149414:web:8f860159ae8706be631d27"
+        };
+        // GitHub / 一般網頁不會用到 custom token，直接設為 undefined
+        const initialAuthToken = undefined;
+
+        // ====================================================================
+        // 核心遊戲狀態變數 (自由移動 + 草莓機制)
+        // ====================================================================
+        let userId = null;
+        let isAuthReady = false;
+        let GAME_DATA = []; // 遊戲資料 (生字卡清單)
+        let currentPos = { r: 4, c: 0 }; // 小鹿的當前位置 (固定起點)
+        let isWaitingForChoice = false;
+        let coinsCollected = 0; // 收集到的草莓數
+        let coinLocations = []; // 隨機草莓位置
+        let usedWordIndices = []; // 追蹤已使用的生字卡索引
+        let dataLoaded = false; // 資料是否已經載入或超時啟動
+
+        const GRID_ROWS = 5;
+        const GRID_COLS = 5;
+        const START_LOCATION = { r: 4, c: 0 };
+        const TREASURE_LOCATION = { r: 0, c: 4 }; // 固定寶藏格
+        const MAX_CARDS = 5; // 最多 5 組生字卡
+        const MAX_COINS = 5; // 遊戲目標草莓數
+        const MAX_SNAKE_SIZE = 5; // 小鹿的最大尺寸等級
+
+        // DOM 元素
+        const gridElement = document.getElementById('game-grid');
+        const startButton = document.getElementById('start-button');
+        const statusMessage = document.getElementById('status-message');
+        const wordModal = document.getElementById('word-modal');
+        const wordChoicesContainer = document.getElementById('word-choices');
+        const controls = document.getElementById('controls');
+        const endModal = document.getElementById('end-modal');
+        const dataEditor = document.getElementById('data-editor');
+        const cardManagementUI = document.getElementById('card-management-ui');
+        const cardCountSpan = document.getElementById('card-count');
+        const addCardButton = document.getElementById('add-card-button');
+        const shareOutput = document.getElementById('share-output');
+        const shareCodeSpan = document.getElementById('share-code');
+        const importCodeInput = document.getElementById('import-code-input');
+        const shareButton = document.getElementById('share-button');
+        const teacherPanel = document.getElementById('teacher-panel');
+        const panelContent = document.getElementById('panel-content');
+        const panelToggleIcon = document.getElementById('panel-toggle-icon');
+        const strawberryTracker = document.getElementById('strawberry-tracker');
+
+        // Tone.js 音效
+        const correctSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "sine" },
+            envelope: { attack: 0.005, decay: 0.1, sustain: 0.05, release: 0.1 }
+        }).toDestination();
+        const wrongSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.001, decay: 0.05, sustain: 0.01, release: 0.1 }
+        }).toDestination();
+        const winSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.5 }
+        }).toDestination();
+        const finalSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "fmsine", modulationIndex: 3 },
+            envelope: { attack: 0.02, decay: 0.5, sustain: 0.2, release: 1 }
+        }).toDestination();
+
+        // 初始化 Firebase
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+
+        // ====================================================================
+        // 1. 資料庫與驗證
+        // ====================================================================
+
+        // 老師私有資料路徑
+        const getTeacherDocRef = (uid) => {
+            const userRoot = `artifacts/${appId}/users/${uid}`;
+            const wordReviewCollection = collection(db, userRoot, 'word_reviews');
+            return doc(wordReviewCollection, 'wordlist');
+        };
+
+        // 公開分享資料路徑 (Public)
+        const getPublicShareDocRef = (shareId) => {
+            const publicRoot = `artifacts/${appId}/public/data`;
+            const sharedCollection = collection(db, publicRoot, 'shared_wordlists');
+            return doc(sharedCollection, shareId.toUpperCase());
+        };
+
+        // 初始化認證與資料載入
+        async function initializeAuthAndData() {
+            try {
+                let user;
+                document.getElementById('user-id-display').textContent = `正在嘗試連線...`;
+
+                // 修正：這裡使用硬編碼的 config，因此總是使用匿名登入
+                if (initialAuthToken) {
+                    const credentials = await signInWithCustomToken(auth, initialAuthToken);
+                    user = credentials.user;
+                } else {
+                    const credentials = await signInAnonymously(auth);
+                    user = credentials.user;
+                }
+
+                if (user) {
+                    userId = user.uid;
+                    document.getElementById('user-id-display').textContent = `您的老師 ID: ${userId}`;
+                    isAuthReady = true;
+                    
+                    // 登入成功後開始監聽資料
+                    loadGameData(userId); 
+
+                } else {
+                    document.getElementById('user-id-display').textContent = `錯誤：無法取得使用者身份。`;
+                    startButton.disabled = true;
+                    console.error("[INIT] 認證失敗，按鈕已禁用."); // 【偵錯訊息】
+                }
+
+            } catch (error) {
+                console.error("Firebase 認證失敗:", error);
+                document.getElementById('user-id-display').textContent = `身份驗證失敗，請檢查網路或 Firebase 設定。`;
+                statusMessage.textContent = "身份驗證失敗，遊戲無法連到雲端。將嘗試使用預設範例啟動...";
+                startButton.disabled = true;
+                
+                // 【修復點：移除冗餘的 setTimeout 和 catch 邏輯，改為依賴 onSnapshot error handler】
+            }
+        }
+
+        function loadGameData(uid) {
+            if (!uid || !isAuthReady) return; 
+
+            const docRef = getTeacherDocRef(uid);
+            
+            onSnapshot(docRef, (docSnap) => {
+                let loadedData = [];
+                const firstLoad = !dataLoaded;
+
+                if (docSnap.exists() && docSnap.data().data) {
+                    loadedData = docSnap.data().data;
+                    console.log("[LOAD] 偵測到雲端資料。"); // 【偵錯訊息】
+                } else {
+                    // 如果沒有雲端資料，使用預設範例，但不要覆蓋 dataLoaded = false 的情況
+                    if (firstLoad) { 
+                        loadedData = [
+                            { correctImage: "https://placehold.co/300x100/10b981/ffffff?text=貓+-+正確", decoyImages: ["https://placehold.co/300x100/f59e0b/ffffff?text=貓+錯誤"] },
+                            { correctImage: "https://placehold.co/300x100/10b981/ffffff?text=狗+-+正確", decoyImages: ["https://placehold.co/300x100/f59e0b/ffffff?text=狗+錯誤"] }
+                        ];
+                        console.log("[LOAD] 雲端無資料，載入內建範例。"); // 【偵錯訊息】
+                    }
+                }
+
+                if (Array.isArray(loadedData)) {
+                    // 過濾無效或缺失正確圖片的卡片
+                    GAME_DATA = loadedData
+                        .filter(d => d && d.correctImage && typeof d.correctImage === 'string' && d.correctImage.length > 5)
+                        .map(d => {
+                            const { targetWord, pinyin, ...rest } = d;
+                            return rest;
+                        });
+
+                    dataLoaded = true;
+                    
+                    updateJsonEditor(); 
+                    renderCardManagementUI(); 
+
+                    if (GAME_DATA.length > 0) {
+                        statusMessage.textContent = `生字卡資料載入完成。請點擊「開始遊戲」。`; 
+                        startButton.disabled = false;
+                        console.log(`[LOAD] 資料載入成功。有效卡片數量: ${GAME_DATA.length}。按鈕已啟用。`); // 【偵錯訊息】
+                    } else {
+                        statusMessage.textContent = "請在下方編輯面板新增生字卡並點擊「儲存」按鈕。";
+                        startButton.disabled = true;
+                         console.log(`[LOAD] 資料載入失敗。有效卡片數量: ${GAME_DATA.length}。按鈕已禁用。`); // 【偵錯訊息】
+                    }
+                    
+                    if (firstLoad) {
+                        initializeGame();
+                    }
+                }
+
+            }, (error) => {
+                console.error("Firestore 監聽錯誤:", error);
+                
+                // 【修復點：立即處理權限錯誤並提供預設資料】
+                if (error.code === 'permission-denied' || (error.message && error.message.includes('permissions'))) {
+                    statusMessage.textContent = "❌ 權限錯誤！遊戲已切換到預設生字卡。"; 
+                } else {
+                    statusMessage.textContent = "資料庫連線失敗，請稍後重試。";
+                }
+                
+                // 無論 dataLoaded 狀態如何，如果資料為空，強制載入預設資料並啟動
+                if (GAME_DATA.length === 0) {
+                    const defaultData = [
+                        { correctImage: "https://placehold.co/300x100/10b981/ffffff?text=貓+-+正確", decoyImages: ["https://placehold.co/300x100/f59e0b/ffffff?text=貓+錯誤"] },
+                        { correctImage: "https://placehold.co/300x100/10b981/ffffff?text=狗+-+正確", decoyImages: ["https://placehold.co/300x100/f59e0b/ffffff?text=狗+錯誤"] }
+                    ];
+                    GAME_DATA = defaultData;
+                    updateJsonEditor(); 
+                    renderCardManagementUI(); 
+                    console.log("[LOAD ERROR] 權限錯誤或連線失敗，已強制使用內建資料。");
+                }
+                
+                // 確保狀態和遊戲啟動
+                dataLoaded = true;
+                initializeGame(); 
+                startButton.disabled = false; // 確保按鈕被啟用
+            });
+        }
+
+        // 儲存生字卡到雲端
+        window.saveGameData = async function() {
+            if (!userId) {
+                statusMessage.textContent = "❌ 儲存失敗：請等待身份驗證完成後再儲存。";
+                return;
+            }
+
+            statusMessage.textContent = "正在儲存資料到雲端...";
+
+            try {
+                // 新增檢查，確保資料過濾後長度大於零
+                const validCards = GAME_DATA.filter(d => d && d.correctImage && typeof d.correctImage === 'string' && d.correctImage.length > 5);
+
+                if (validCards.length === 0) {
+                    statusMessage.textContent = "儲存失敗：生字卡清單不能為空，或所有卡片圖片都無效。";
+                    return;
+                }
+                
+                const docRef = getTeacherDocRef(userId);
+                
+                await setDoc(docRef, { 
+                    data: validCards,
+                    updatedAt: new Date().toISOString()
+                }, { merge: true });
+
+                statusMessage.textContent = "✅ 生字卡已成功儲存！遊戲將自動更新。";
+                
+            } catch (e) {
+                console.error("儲存資料失敗:", e);
+                const errorMessage = e.code === 'resource-exhausted' ? 
+                                     "儲存失敗：圖片檔案可能過大，請嘗試使用更小的照片。" : 
+                                     "儲存失敗：請檢查您的資料格式或 Firebase 權限設定。";
+                statusMessage.textContent = errorMessage;
+            }
+        }
+        
+        // ====================================================================
+        // 2. 視覺化編輯器
+        // ====================================================================
+        function renderCardManagementUI() {
+            cardManagementUI.innerHTML = '';
+            for (let i = 0; i < GAME_DATA.length; i++) {
+                addCardEntry(GAME_DATA[i], i, false);
+            }
+            updateJsonEditor(); 
+        }
+
+        function updateJsonEditor() {
+            cardCountSpan.textContent = GAME_DATA.length;
+            addCardButton.disabled = GAME_DATA.length >= MAX_CARDS;
+            // 修正: 儲存按鈕和分享按鈕也應該基於實際數據長度來啟用
+            const hasData = GAME_DATA.length > 0;
+            shareButton.disabled = !hasData;
+        }
+
+        window.addCardEntry = function(data, index, isNew = true) {
+            if (GAME_DATA.length >= MAX_CARDS && isNew) return;
+            if (!userId) {
+                statusMessage.textContent = "❌ 無法新增：請等待身份驗證完成後再操作。";
+                return;
+            }
+
+            const cardIndex = isNew ? GAME_DATA.length : index;
+            const cardData = data || { correctImage: '', decoyImages: [''] }; 
+
+            if (isNew) {
+                GAME_DATA.push(cardData);
+            }
+
+            const cardDiv = document.createElement('div');
+            cardDiv.className = 'card-entry border-indigo-400 bg-indigo-50 relative';
+            cardDiv.innerHTML = `
+                <div class="absolute top-2 right-2 text-sm font-bold text-indigo-600">第 ${cardIndex + 1} 組生字卡</div>
+                
+                <div class="flex flex-col space-y-3 pt-6">
+                    <button onclick="removeCardEntry(${cardIndex})" class="absolute top-2 left-2 text-red-500 hover:text-red-700 p-1 rounded-full bg-red-100 transition duration-150">
+                        🗑️ 刪除
+                    </button>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="p-3 bg-green-100 rounded-lg">
+                            <span class="text-green-800 font-bold mb-2 block">✅ 正確字卡圖片</span>
+                            <input type="file" id="correct-file-${cardIndex}" data-index="${cardIndex}" data-is-correct="true" accept="image/*" class="w-full text-sm text-gray-500 file:py-1 file:px-2 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-green-200 file:text-green-800 hover:file:bg-green-300">
+                            <div id="correct-preview-${cardIndex}" class="mt-2 h-20 w-full overflow-hidden rounded-md border border-gray-400 bg-white flex items-center justify-center">
+                                ${cardData.correctImage ? `<img src="${cardData.correctImage}" alt="正確卡預覽" class="h-full w-auto object-contain">` : `<span class="text-gray-500 text-sm">無圖片預覽</span>`}
+                            </div>
+                        </div>
+
+                        <div class="p-3 bg-red-100 rounded-lg">
+                            <span class="text-red-800 font-bold mb-2 block">❌ 錯誤字卡圖片</span>
+                            <input type="file" id="decoy-file-${cardIndex}" data-index="${cardIndex}" data-is-correct="false" accept="image/*" class="w-full text-sm text-gray-500 file:py-1 file:px-2 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-red-200 file:text-red-800 hover:file:bg-red-300">
+                            <div id="decoy-preview-${cardIndex}" class="mt-2 h-20 w-full overflow-hidden rounded-md border border-gray-400 bg-white flex items-center justify-center">
+                                ${cardData.decoyImages && cardData.decoyImages[0] ? `<img src="${cardData.decoyImages[0]}" alt="錯誤卡預覽" class="h-full w-auto object-contain">` : `<span class="text-gray-500 text-sm">無圖片預覽</span>`}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            if (isNew) {
+                cardManagementUI.appendChild(cardDiv);
+            } else {
+                const existingDivs = cardManagementUI.children;
+                if (existingDivs[index]) {
+                    cardManagementUI.replaceChild(cardDiv, existingDivs[index]);
+                } else {
+                     cardManagementUI.appendChild(cardDiv);
+                }
+            }
+            
+            const correctFileInput = cardDiv.querySelector(`#correct-file-${cardIndex}`);
+            const decoyFileInput = cardDiv.querySelector(`#decoy-file-${cardIndex}`);
+
+            if (correctFileInput) {
+                correctFileInput.onchange = function() {
+                    if (this.files.length > 0) {
+                        fileToDataURL(this.files[0], cardIndex, true);
+                    }
+                };
+            }
+            if (decoyFileInput) {
+                decoyFileInput.onchange = function() {
+                    if (this.files.length > 0) {
+                        fileToDataURL(this.files[0], cardIndex, false);
+                    }
+                };
+            }
+
+            updateJsonEditor(); 
+        }
+
+        // 修正：移除 confirm()
+        window.removeCardEntry = function(index) {
+            // 刪除操作直接進行，並透過狀態訊息提示
+            if (GAME_DATA.length > index) {
+                GAME_DATA.splice(index, 1);
+                renderCardManagementUI();
+                statusMessage.textContent = `✅ 第 ${index + 1} 組生字卡已刪除。請記得點擊「儲存」按鈕以更新雲端資料。`;
+            } else {
+                 statusMessage.textContent = "❌ 刪除失敗：找不到該卡片。";
+            }
+        }
+
+        function fileToDataURL(file, targetIndex, isCorrect) {
+            statusMessage.textContent = "正在處理圖片並壓縮，請稍候...";
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const MAX_SIZE = 800; 
+                    let width = img.width;
+                    let height = img.height;
+
+                    if (width > MAX_SIZE || height > MAX_SIZE) {
+                         if (width > height) {
+                             height *= MAX_SIZE / width;
+                             width = MAX_SIZE;
+                         } else {
+                             width *= MAX_SIZE / height;
+                             height = MAX_SIZE;
+                         }
+                    }
+                    
+                    canvas.width = width;
+                    canvas.height = height;
+                    ctx.drawImage(img, 0, 0, width, height);
+                    const compressedDataURL = canvas.toDataURL('image/jpeg', 0.6); 
+                    
+                    if (compressedDataURL.length > 1300000) { 
+                        statusMessage.textContent = `❌ 錯誤：圖片檔案仍然太大。請使用更低解析度的照片。`;
+                        return;
+                    }
+
+                    if (isCorrect) {
+                        GAME_DATA[targetIndex].correctImage = compressedDataURL;
+                    } else {
+                        GAME_DATA[targetIndex].decoyImages = [compressedDataURL];
+                    }
+                    
+                    renderCardManagementUI();
+                    statusMessage.textContent = `✅ 圖片已成功壓縮並轉換完成。請點擊「💾 儲存」更新雲端資料。`; // 【優化提示】
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // ====================================================================
+        // 3. 教材分享與匯入
+        // ====================================================================
+        window.shareGameData = async function() {
+            if (!userId) {
+                statusMessage.textContent = "❌ 分享失敗：請等待身份驗證完成後再操作。";
+                return;
+            }
+            if (GAME_DATA.length === 0) {
+                statusMessage.textContent = "❌ 分享失敗：生字卡清單是空的！";
+                return;
+            }
+            
+            shareButton.disabled = true;
+            shareButton.textContent = "正在準備教材...";
+            shareOutput.classList.add('hidden');
+            
+            try {
+                const privateDocRef = getTeacherDocRef(userId);
+                await setDoc(privateDocRef, { 
+                    data: GAME_DATA,
+                    updatedAt: new Date().toISOString()
+                }, { merge: true });
+
+                const shareId = 'TUTOR6'; 
+                const publicDocRef = getPublicShareDocRef(shareId);
+                
+                await setDoc(publicDocRef, {
+                    data: GAME_DATA,
+                    userId: userId, 
+                    createdAt: new Date().toISOString(),
+                    cardCount: GAME_DATA.length
+                });
+                
+                shareCodeSpan.textContent = shareId;
+                shareOutput.classList.remove('hidden');
+
+                const tempInput = document.createElement('textarea');
+                tempInput.value = shareId;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+
+                let copySuccess = false;
+                try {
+                    document.execCommand('copy');
+                    copySuccess = true;
+                } catch (err) {
+                    console.error('複製失敗:', err);
+                } finally {
+                    document.body.removeChild(tempInput);
+                }
+                
+                if (copySuccess) {
+                    statusMessage.textContent = `✅ 您的教材已公開分享！請將代碼 ${shareId} 提供給您的同事。（已自動複製）`;
+                } else {
+                    statusMessage.textContent = `✅ 您的教材已公開分享！請將代碼 ${shareId} 提供給您的同事。（複製失敗，請手動複製）`;
+                }
+
+            } catch (e) {
+                console.error("分享資料失敗:", e);
+                statusMessage.textContent = "❌ 分享失敗：伺服器或資料庫錯誤。請檢查網路或稍後重試。";
+            } finally {
+                shareButton.disabled = false;
+                shareButton.textContent = "📤 將我的生字卡分享給同事 (固定代碼：TUTOR6)";
+            }
+        }
+        
+        window.copyShareCode = function() {
+             const code = shareCodeSpan.textContent;
+             if (code) {
+                 const tempInput = document.createElement('textarea');
+                 tempInput.value = code;
+                 document.body.appendChild(tempInput);
+                 tempInput.select();
+
+                 let copySuccess = false;
+                 try {
+                     document.execCommand('copy');
+                     copySuccess = true;
+                 } catch (err) {
+                     console.error('複製失敗:', err);
+                 } finally {
+                     document.body.removeChild(tempInput);
+                 }
+                 
+                 if (copySuccess) {
+                     statusMessage.textContent = `✅ 分享代碼 ${code} 已複製到剪貼簿！`;
+                 } else {
+                     statusMessage.textContent = "❌ 複製失敗，請手動複製代碼。";
+                 }
+             }
+        }
+
+        window.importGameData = async function() {
+            if (!userId) {
+                statusMessage.textContent = "❌ 匯入失敗：請等待身份驗證完成後再操作。";
+                return;
+            }
+            const shareId = importCodeInput.value.trim().toUpperCase();
+            if (shareId.length !== 6) {
+                statusMessage.textContent = "❌ 匯入失敗：分享代碼長度錯誤 (應為 6 個字元)。";
+                return;
+            }
+            
+            const importButton = document.getElementById('import-button');
+            importButton.disabled = true;
+            importButton.textContent = "匯入中...";
+            
+            try {
+                const publicDocRef = getPublicShareDocRef(shareId);
+                const docSnap = await getDoc(publicDocRef);
+                
+                if (docSnap.exists() && docSnap.data().data) {
+                    const importedData = docSnap.data().data;
+                    
+                    if (!Array.isArray(importedData) || importedData.length === 0) {
+                         statusMessage.textContent = "❌ 匯入失敗：找到的資料清單是空的。";
+                         return;
+                    }
+                    
+                    GAME_DATA = importedData;
+                    renderCardManagementUI();
+                    
+                    statusMessage.textContent = `✅ 成功匯入 ${importedData.length} 組教材！請點擊下方的「儲存」按鈕，將教材儲存到您自己的雲端。`;
+                    
+                } else {
+                    statusMessage.textContent = "❌ 匯入失敗：找不到該分享代碼的教材。請確認分享者已點擊「分享」。";
+                }
+
+            } catch (e) {
+                console.error("匯入資料失敗:", e);
+                statusMessage.textContent = "❌ 匯入失敗：伺服器或資料庫連線錯誤。";
+            } finally {
+                importButton.disabled = false;
+                importButton.textContent = "⬇️ 匯入";
+            }
+        }
+
+        // ====================================================================
+        // 4. 遊戲核心邏輯
+        // ====================================================================
+        function initializeGame() {
+            currentPos = { r: 4, c: 0 }; 
+            isWaitingForChoice = false;
+            coinsCollected = 0; 
+            coinLocations = []; 
+            usedWordIndices = [];
+            
+            wordModal.classList.add('hidden');
+            endModal.classList.add('hidden');
+            controls.classList.add('hidden');
+            startButton.classList.remove('hidden');
+            
+            teacherPanel.classList.remove('hidden'); 
+            panelContent.classList.remove('hidden');
+            panelToggleIcon.textContent = '▲'; 
+
+            if (GAME_DATA.length > 0) {
+                startButton.disabled = false;
+                statusMessage.textContent = `生字卡資料載入完成。請點擊「開始遊戲」。`;
+                generateCoinLocations(MAX_COINS); 
+            } else {
+                statusMessage.textContent = "請在下方編輯面板新增生字卡並點擊「儲存」按鈕。"; // 【優化提示】
+                startButton.disabled = true;
+            }
+            renderGrid();
+            updateStrawberryTracker();
+            updateSnakePosition();
+        }
+
+        function updateStrawberryTracker() {
+            strawberryTracker.innerHTML = '';
+            for (let i = 0; i < MAX_COINS; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'tracker-cell';
+                if (i < coinsCollected) {
+                    cell.innerHTML = '🍓';
+                    cell.classList.add('bg-red-200');
+                } else {
+                    cell.innerHTML = '';
+                    cell.classList.remove('bg-red-200');
+                }
+                strawberryTracker.appendChild(cell);
+            }
+        }
+
+        window.toggleTeacherPanel = function() {
+            const isHidden = panelContent.classList.toggle('hidden');
+            panelToggleIcon.textContent = isHidden ? '▼' : '▲';
+        }
+
+        function generateCoinLocations(numCoins) {
+            coinLocations = [];
+            const potentialLocations = [];
+            for (let r = 0; r < GRID_ROWS; r++) {
+                for (let c = 0; c < GRID_COLS; c++) {
+                    const isStart = r === START_LOCATION.r && c === START_LOCATION.c;
+                    const isTreasure = r === TREASURE_LOCATION.r && c === TREASURE_LOCATION.c;
+                    if (!isStart && !isTreasure) {
+                        potentialLocations.push({ r, c });
+                    }
+                }
+            }
+            
+            shuffleArray(potentialLocations);
+            
+            for(let i = 0; i < numCoins && i < potentialLocations.length; i++) {
+                coinLocations.push(potentialLocations[i]);
+            }
+        }
+        
+        window.startGame = function() {
+            if (GAME_DATA.length === 0) {
+                 statusMessage.textContent = "錯誤：生字卡資料為空，請先輸入並儲存。";
+                 return;
+            }
+            initializeGame(); 
+            startButton.classList.add('hidden');
+            controls.classList.remove('hidden');
+            
+            panelContent.classList.add('hidden');
+            panelToggleIcon.textContent = '▼'; 
+
+            updateSnakePosition();
+            statusMessage.textContent = "請移動小鹿尋找草莓！";
+        }
+
+        function renderGrid() {
+            gridElement.innerHTML = '';
+            for (let r = 0; r < GRID_ROWS; r++) {
+                for (let c = 0; c < GRID_COLS; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    
+                    const isStart = r === START_LOCATION.r && c === START_LOCATION.c;
+                    const isTreasure = r === TREASURE_LOCATION.r && c === TREASURE_LOCATION.c;
+                    const isCoin = coinLocations.some(loc => loc.r === r && loc.c === c);
+
+                    if (isStart) {
+                        cell.innerHTML = '🏁'; 
+                    } else if (isTreasure) {
+                        cell.classList.add('treasure-point');
+                        cell.innerHTML = '🎁';
+                    } else if (isCoin) {
+                        cell.classList.add('coin-cell');
+                        cell.innerHTML = `🍓`;
+                    }
+
+                    gridElement.appendChild(cell);
+                }
+            }
+        }
+        
+        window.moveSnake = function(direction) {
+            if (isWaitingForChoice) return;
+
+            const nextPos = { r: currentPos.r, c: currentPos.c };
+
+            switch (direction) {
+                case 'up': nextPos.r -= 1; break;
+                case 'down': nextPos.r += 1; break;
+                case 'left': nextPos.c -= 1; break;
+                case 'right': nextPos.c += 1; break;
+            }
+
+            if (nextPos.r < 0 || nextPos.r >= GRID_ROWS || 
+                nextPos.c < 0 || nextPos.c >= GRID_COLS) {
+                wrongSynth.triggerAttackRelease(["C3", "B2"], "8n");
+                statusMessage.textContent = "⚠️ 撞牆了！請選擇其他方向。";
+                return;
+            }
+
+            if (nextPos.r === START_LOCATION.r && nextPos.c === START_LOCATION.c && (coinsCollected < MAX_COINS)) {
+                 wrongSynth.triggerAttackRelease(["C3", "B2"], "8n");
+                 statusMessage.textContent = "🏁 這裡是起點，您必須收集草莓！";
+                 return;
+            }
+
+            currentPos = nextPos;
+            updateSnakePosition();
+        }
+
+        window.updateSnakePosition = function() {
+            document.querySelectorAll('.snake-head').forEach(cell => {
+                for(let i = 0; i <= MAX_SNAKE_SIZE; i++) {
+                    cell.classList.remove(`snake-size-${i}`);
+                }
+                cell.classList.remove('snake-head');
+                cell.innerHTML = '';
+            });
+            
+            const currentCell = document.querySelector(`.grid-cell[data-row="${currentPos.r}"][data-col="${currentPos.c}"]`);
+
+            if (currentCell) {
+                currentCell.classList.add('snake-head', `snake-size-${Math.min(coinsCollected, MAX_SNAKE_SIZE)}`);
+                currentCell.innerHTML = '🦌';
+
+                if (currentPos.r === TREASURE_LOCATION.r && currentPos.c === TREASURE_LOCATION.c) {
+                    if (coinsCollected >= MAX_COINS) {
+                        showEndGame();
+                        return;
+                    } else {
+                        wrongSynth.triggerAttackRelease(["C3", "B2"], "8n");
+                        statusMessage.textContent = `🎁 這是寶藏！但您還需要收集 ${MAX_COINS - coinsCollected} 個草莓。`;
+                        return;
+                    }
+                }
+
+                const coinIndex = coinLocations.findIndex(loc => loc.r === currentPos.r && loc.c === currentPos.c);
+
+                if (coinIndex !== -1) {
+                    if (GAME_DATA.length === 0) {
+                         statusMessage.textContent = "❌ 錯誤：請先新增生字卡！";
+                         wrongSynth.triggerAttackRelease(["C3", "B2"], "8n");
+                         return;
+                    }
+
+                    let nextWordIndex = -1;
+                    
+                    if (usedWordIndices.length === GAME_DATA.length) {
+                        usedWordIndices = [];
+                    }
+
+                    for (let i = 0; i < GAME_DATA.length; i++) {
+                        if (!usedWordIndices.includes(i)) {
+                            nextWordIndex = i;
+                            break;
+                        }
+                    }
+                    
+                    if (nextWordIndex === -1) {
+                         nextWordIndex = 0; 
+                    }
+                    
+                    isWaitingForChoice = true;
+                    showWordChoice(nextWordIndex, coinIndex); 
+                    document.querySelectorAll('.control-button').forEach(btn => btn.disabled = true);
+                    
+                } else {
+                    statusMessage.textContent = "請移動小鹿尋找草莓！";
+                    document.querySelectorAll('.control-button').forEach(btn => btn.disabled = false);
+                }
+            }
+        }
+
+        function showWordChoice(wordIndex, coinIndex) {
+            const data = GAME_DATA[wordIndex];
+            
+            const correctImageUrl = data.correctImage;
+            const decoyImageUrl = data.decoyImages && data.decoyImages.length > 0 
+                ? data.decoyImages[0] 
+                : "https://placehold.co/300x100/aaaaaa/ffffff?text=錯誤卡片缺失"; 
+
+            const allImageUrls = shuffleArray([correctImageUrl, decoyImageUrl]);
+            
+            document.getElementById('modal-title').innerHTML = `請問哪一張是<strong>正確字卡</strong>？`;
+            wordChoicesContainer.innerHTML = '';
+            
+            allImageUrls.forEach(url => {
+                const button = document.createElement('button');
+                button.onclick = () => handleWordChoice(url, correctImageUrl, wordIndex, coinIndex);
+                button.className = 'word-choice-button ring-2 ring-indigo-300 hover:ring-indigo-500 rounded-xl shadow-lg transition duration-150';
+                
+                const img = document.createElement('img');
+                img.src = url;
+                img.alt = "字卡圖片";
+                img.className = "rounded-lg shadow-inner"; 
+                img.onerror = function() {
+                    console.error("圖片載入失敗，網址:", url);
+                    this.outerHTML = `<span class="text-red-500 text-sm">圖片載入失敗，請檢查網址</span>`;
+                };
+                
+                button.appendChild(img);
+                wordChoicesContainer.appendChild(button);
+            });
+            
+            wordModal.classList.remove('hidden');
+        }
+
+        function handleWordChoice(chosenImageUrl, correctImageUrl, wordIndex, coinIndex) {
+            if (chosenImageUrl === correctImageUrl) {
+                winSynth.triggerAttackRelease(["C5", "E5", "G5"], "4n");
+                
+                wordModal.classList.add('hidden');
+                isWaitingForChoice = false;
+                
+                coinsCollected = Math.min(coinsCollected + 1, MAX_COINS);
+                updateStrawberryTracker();
+                
+                usedWordIndices.push(wordIndex);
+                coinLocations.splice(coinIndex, 1);
+                
+                renderGrid(); 
+                updateSnakePosition(); 
+
+                statusMessage.textContent = `✅ 答對了！收集到草莓，小鹿長大了！`;
+                document.querySelectorAll('.control-button').forEach(btn => btn.disabled = false);
+
+            } else {
+                wrongSynth.triggerAttackRelease(["C2", "G#1"], "1n");
+                
+                statusMessage.textContent = "❌ 答錯囉！請點擊「開始遊戲」重新開始！";
+                wordModal.classList.add('hidden');
+                
+                isWaitingForChoice = false; 
+                controls.classList.add('hidden');
+                
+                currentPos = { r: 4, c: 0 }; 
+                coinsCollected = 0; 
+                usedWordIndices = []; 
+                generateCoinLocations(MAX_COINS); 
+                
+                renderGrid();
+                updateStrawberryTracker();
+                
+                startButton.classList.remove('hidden'); 
+                
+                panelContent.classList.remove('hidden'); 
+                panelToggleIcon.textContent = '▲'; 
+            }
+        }
+
+        function showEndGame() {
+            finalSynth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "2n");
+            
+            endModal.classList.remove('hidden');
+            controls.classList.add('hidden');
+            document.getElementById('end-message').textContent = `您成功收集了所有 ${MAX_COINS} 個草莓，並讓小鹿長大了 ${MAX_COINS} 次！`;
+            statusMessage.textContent = "🏆 尋寶成功！";
+            
+            panelContent.classList.remove('hidden'); 
+            panelToggleIcon.textContent = '▲'; 
+        }
+
+        // ====================================================================
+        // 5. 工具函數 & 事件
+        // ====================================================================
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        startButton.addEventListener('click', startGame);
+
+        document.getElementById('up').addEventListener('click', () => moveSnake('up'));
+        document.getElementById('down').addEventListener('click', () => moveSnake('down'));
+        document.getElementById('left').addEventListener('click', () => moveSnake('left'));
+        document.getElementById('right').addEventListener('click', () => moveSnake('right'));
+
+        document.addEventListener('keydown', (e) => {
+            if (isWaitingForChoice) return;
+            switch (e.key) {
+                case 'ArrowUp': moveSnake('up'); break;
+                case 'ArrowDown': moveSnake('down'); break;
+                case 'ArrowLeft': moveSnake('left'); break;
+                case 'ArrowRight': moveSnake('right'); break;
+            }
+        });
+
+        // 頁面載入後啟動認證與資料載入
+        window.onload = function() {
+            initializeAuthAndData();
+        };
+    </script>
+</body>
+</html>
